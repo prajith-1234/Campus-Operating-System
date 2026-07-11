@@ -1,0 +1,362 @@
+// CampusOS AI — Prisma Schema
+// Note: Developed with SQLite provider for local dev sandbox.
+// For production MySQL deployment, change provider to "mysql" — schema is MySQL-compatible.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============ CORE AUTH & USERS ============
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("STUDENT") // STUDENT | FACULTY | PLACEMENT_OFFICER | LIBRARIAN | ADMINISTRATOR | PRINCIPAL
+  avatarUrl    String?
+  department   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  student             Student?
+  faculty             Faculty?
+  conversations       Conversation[]
+  messages            Message[]
+  aiMemories          AiMemory[]
+  notifications       Notification[]
+  borrowHistory       BorrowHistory[]
+}
+
+model Student {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rollNumber     String   @unique
+  departmentId   String
+  department     Department @relation(fields: [departmentId], references: [id])
+  semester       Int      @default(1)
+  cgpa           Float    @default(0.0)
+  batchYear      Int
+  section        String   @default("A")
+  guardianName   String?
+  phone          String?
+  createdAt      DateTime @default(now())
+
+  attendance            Attendance[]
+  placements            PlacementApplication[]
+  interviews            Interview[]
+  borrowHistory         BorrowHistory[]
+  aiMemories            AiMemory[]
+  academicRecords       AcademicRecord[]
+}
+
+model Faculty {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id])
+  designation  String
+  experience   Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  subjects Subject[]
+}
+
+model Department {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  code        String   @unique
+  hod         String?
+  createdAt   DateTime @default(now())
+
+  students    Student[]
+  faculty     Faculty[]
+  courses     Course[]
+  subjects    Subject[]
+}
+
+// ============ ACADEMIC RECORDS & MARKSHEETS ============
+
+model AcademicRecord {
+  id           String   @id @default(cuid())
+  studentId    String
+  student      Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  semester     Int
+  academicYear String   // e.g. "2024-25"
+  cgpa         Float    @default(0.0)
+  sgpa         Float    @default(0.0)
+  totalCredits Int      @default(0)
+  earnedCredits Int     @default(0)
+  status       String   @default("DRAFT") // DRAFT | SUBMITTED | APPROVED | REJECTED
+  approvedBy   String?  // userId of admin who approved
+  approvedAt   DateTime?
+  remarks      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  subjectMarks SubjectMark[]
+  marksheets   Marksheet[]
+
+  @@unique([studentId, semester, academicYear])
+  @@index([studentId])
+  @@index([status])
+}
+
+model SubjectMark {
+  id               String         @id @default(cuid())
+  academicRecordId String
+  academicRecord   AcademicRecord @relation(fields: [academicRecordId], references: [id], onDelete: Cascade)
+  subjectCode      String
+  subjectName      String
+  credits          Int            @default(3)
+  internalMarks    Float?         // out of maxInternal
+  externalMarks    Float?         // out of maxExternal
+  totalMarks       Float?
+  maxMarks         Float          @default(100)
+  grade            String?        // A+, A, B+, B, C, D, F
+  gradePoints      Float?         // 10, 9, 8, 7, 6, 5, 0
+  result           String         @default("PENDING") // PASS | FAIL | PENDING | WITHHELD
+  isBacklog        Boolean        @default(false)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([academicRecordId])
+  @@index([subjectCode])
+}
+
+model Marksheet {
+  id               String         @id @default(cuid())
+  academicRecordId String
+  academicRecord   AcademicRecord @relation(fields: [academicRecordId], references: [id], onDelete: Cascade)
+  studentId        String
+  fileName         String
+  fileUrl          String         // Cloudinary or local URL
+  fileType         String         // image/jpeg | image/png | application/pdf
+  fileSize         Int            // bytes
+  cloudinaryId     String?        // Cloudinary public_id for deletion
+  uploadedAt       DateTime       @default(now())
+
+  @@index([academicRecordId])
+  @@index([studentId])
+}
+
+// ============ ACADEMIC ============
+
+model Course {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  name         String
+  credits      Int      @default(3)
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id])
+  semester     Int
+  createdAt    DateTime @default(now())
+
+  subjects Subject[]
+}
+
+model Subject {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  courseId    String
+  course      Course    @relation(fields: [courseId], references: [id])
+  departmentId String?
+  department  Department? @relation(fields: [departmentId], references: [id])
+  facultyId   String?
+  faculty     Faculty?  @relation(fields: [facultyId], references: [id])
+  createdAt   DateTime @default(now())
+
+  timetables  Timetable[]
+}
+
+model Attendance {
+  id          String   @id @default(cuid())
+  studentId   String
+  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subjectCode String
+  date        DateTime
+  status      String   // PRESENT | ABSENT | LATE | EXCUSED
+  createdAt   DateTime @default(now())
+}
+
+model Timetable {
+  id          String   @id @default(cuid())
+  subjectId   String
+  subject     Subject  @relation(fields: [subjectId], references: [id])
+  day         String   // MON | TUE | WED | THU | FRI | SAT
+  startTime   String
+  endTime     String
+  room        String
+  section     String
+  createdAt   DateTime @default(now())
+}
+
+// ============ PLACEMENTS ============
+
+model Company {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  industry      String
+  package       Float
+  location      String?
+  eligibility   String?
+  createdAt     DateTime @default(now())
+
+  placements    PlacementApplication[]
+  interviews    Interview[]
+}
+
+model PlacementApplication {
+  id          String   @id @default(cuid())
+  studentId   String
+  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id])
+  status      String   @default("APPLIED") // APPLIED | SHORTLISTED | INTERVIEWED | OFFERED | REJECTED
+  appliedAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  interviews  Interview[]
+}
+
+model Interview {
+  id              String   @id @default(cuid())
+  applicationId   String
+  application     PlacementApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  companyId       String
+  company         Company  @relation(fields: [companyId], references: [id])
+  round           Int      @default(1)
+  type            String   // TECHNICAL | HR | CODING | MANAGERIAL
+  scheduledAt     DateTime
+  result          String?  // PASSED | FAILED | PENDING
+  feedback        String?
+  createdAt       DateTime @default(now())
+}
+
+model Skill {
+  id        String @id @default(cuid())
+  name      String @unique
+  category  String // TECHNICAL | SOFT | DOMAIN
+}
+
+// ============ LIBRARY ============
+
+model Book {
+  id          String   @id @default(cuid())
+  title       String
+  author      String
+  isbn        String?
+  category    String
+  totalCopies Int      @default(1)
+  available   Int      @default(1)
+  shelf       String?
+  createdAt   DateTime @default(now())
+
+  borrowHistory BorrowHistory[]
+}
+
+model BorrowHistory {
+  id        String   @id @default(cuid())
+  bookId    String
+  book      Book     @relation(fields: [bookId], references: [id])
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  borrowedAt DateTime @default(now())
+  returnedAt DateTime?
+  dueDate   DateTime
+  fine      Float    @default(0)
+}
+
+// ============ RAG / KNOWLEDGE ============
+
+model RagDocument {
+  id          String   @id @default(cuid())
+  title       String
+  category    String   // ACADEMIC_CALENDAR | REGULATIONS | PLACEMENT_POLICY | CIRCULAR | SYLLABUS | NOTES | QUESTION_PAPER | HANDBOOK
+  source      String?
+  content     String
+  chunkCount  Int      @default(1)
+  uploadedBy  String?
+  createdAt   DateTime @default(now())
+}
+
+// ============ AI / CONVERSATIONS ============
+
+model Conversation {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String   @default("New Conversation")
+  agent       String?  // last active agent
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  messages    Message[]
+}
+
+model Message {
+  id              String   @id @default(cuid())
+  conversationId  String
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  role            String   // USER | ASSISTANT | SYSTEM
+  content         String
+  agentTrace      String?  // JSON: agents involved + reasoning steps
+  confidence      Float?
+  sources         String?  // JSON: retrieved sources
+  nextActions     String?  // JSON
+  recommendations String?  // JSON
+  createdAt       DateTime @default(now())
+}
+
+model AiMemory {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studentId   String?
+  student     Student? @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  category    String   // LEARNING_GOAL | WEAK_SUBJECT | PLACEMENT_PROGRESS | RESUME_VERSION | PREFERRED_COMPANY | CERTIFICATION | CAREER_GOAL | RESOURCE | FEEDBACK
+  key         String
+  value       String
+  importance  Int      @default(5)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============ NOTIFICATIONS & ANALYTICS ============
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String   // ATTENDANCE_WARNING | PLACEMENT_ALERT | DUE_DATE | CIRCULAR | REMINDER | SYSTEM
+  title     String
+  body      String
+  priority  String   @default("NORMAL") // LOW | NORMAL | HIGH | URGENT
+  read      Boolean  @default(false)
+  actionUrl String?
+  createdAt DateTime @default(now())
+}
+
+model AnalyticsSnapshot {
+  id           String   @id @default(cuid())
+  scope        String   // DEPARTMENT | STUDENT | COLLEGE
+  scopeId      String?
+  metric       String   // ATTENDANCE_RATE | PLACEMENT_RATE | GPA_AVG | RISK_COUNT
+  value        Float
+  period       String   // MONTHLY | SEMESTER | YEARLY
+  recordedAt   DateTime @default(now())
+}
